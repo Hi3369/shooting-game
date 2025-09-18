@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>縦シューティングゲーム</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(to bottom, #000428, #004e92);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            background: linear-gradient(to bottom, #1a1a2e, #16213e);
+            border: 2px solid #0f3460;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        #gameCanvas {
+            width: 100%;
+            height: 100%;
+            background: transparent;
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 18px;
+            z-index: 10;
+        }
+
+        #startScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+        }
+
+        #startScreen h1 {
+            font-size: 36px;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+        }
+
+        #startScreen p {
+            font-size: 18px;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        #startButton {
+            font-size: 24px;
+            padding: 15px 30px;
+            background: linear-gradient(45deg, #ff6b6b, #ee5a24);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        #startButton:hover {
+            background: linear-gradient(45deg, #ee5a24, #ff6b6b);
+            transform: scale(1.05);
+        }
+
+        #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+        }
+
+        #gameOverScreen h2 {
+            font-size: 48px;
+            color: #ff6b6b;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+        }
+
+        #finalScore {
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+
+        #restartButton {
+            font-size: 20px;
+            padding: 12px 25px;
+            background: linear-gradient(45deg, #74b9ff, #0984e3);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        #restartButton:hover {
+            background: linear-gradient(45deg, #0984e3, #74b9ff);
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        
+        <div id="ui">
+            <div>スコア: <span id="score">0</span></div>
+            <div>ライフ: <span id="lives">3</span></div>
+        </div>
+
+        <div id="startScreen">
+            <h1>縦シューティングゲーム</h1>
+            <p>矢印キー: 移動<br>スペースキー: 射撃</p>
+            <button id="startButton">ゲーム開始</button>
+        </div>
+
+        <div id="gameOverScreen">
+            <h2>ゲームオーバー</h2>
+            <div id="finalScore">最終スコア: 0</div>
+            <button id="restartButton">リスタート</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const livesElement = document.getElementById('lives');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScoreElement = document.getElementById('finalScore');
+        const startButton = document.getElementById('startButton');
+        const restartButton = document.getElementById('restartButton');
+
+        let gameState = 'start';
+        let score = 0;
+        let lives = 3;
+        let keys = {};
+        let lastTime = 0;
+
+        const player = {
+            x: 400,
+            y: 500,
+            width: 40,
+            height: 40,
+            speed: 300,
+            color: '#00ff88'
+        };
+
+        const bullets = [];
+        const enemies = [];
+        const enemyBullets = [];
+        const particles = [];
+
+        let lastBulletTime = 0;
+        let lastEnemySpawn = 0;
+        let enemySpawnRate = 1000;
+
+        function drawPlayer() {
+            ctx.save();
+            ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
+            
+            ctx.fillStyle = player.color;
+            ctx.beginPath();
+            ctx.moveTo(0, -player.height / 2);
+            ctx.lineTo(-player.width / 3, player.height / 2);
+            ctx.lineTo(0, player.height / 3);
+            ctx.lineTo(player.width / 3, player.height / 2);
+            ctx.closePath();
+            ctx.fill();
+            
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        function drawBullet(bullet) {
+            ctx.fillStyle = bullet.color || '#ffff00';
+            ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+            
+            ctx.shadowColor = bullet.color || '#ffff00';
+            ctx.shadowBlur = 10;
+            ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+            ctx.shadowBlur = 0;
+        }
+
+        function drawEnemy(enemy) {
+            ctx.save();
+            ctx.translate(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2);
+            
+            ctx.fillStyle = enemy.color;
+            ctx.beginPath();
+            ctx.moveTo(0, enemy.height / 2);
+            ctx.lineTo(-enemy.width / 3, -enemy.height / 2);
+            ctx.lineTo(0, -enemy.height / 3);
+            ctx.lineTo(enemy.width / 3, -enemy.height / 2);
+            ctx.closePath();
+            ctx.fill();
+            
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        function createParticle(x, y, color) {
+            for (let i = 0; i < 8; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 200,
+                    vy: (Math.random() - 0.5) * 200,
+                    life: 1,
+                    color: color,
+                    size: Math.random() * 4 + 2
+                });
+            }
+        }
+
+        function updateParticles(deltaTime) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const particle = particles[i];
+                particle.x += particle.vx * deltaTime;
+                particle.y += particle.vy * deltaTime;
+                particle.life -= deltaTime * 2;
+                
+                if (particle.life <= 0) {
+                    particles.splice(i, 1);
+                } else {
+                    ctx.save();
+                    ctx.globalAlpha = particle.life;
+                    ctx.fillStyle = particle.color;
+                    ctx.fillRect(particle.x, particle.y, particle.size, particle.size);
+                    ctx.restore();
+                }
+            }
+        }
+
+        function createBullet() {
+            bullets.push({
+                x: player.x + player.width / 2 - 2,
+                y: player.y,
+                width: 4,
+                height: 10,
+                speed: 500,
+                color: '#ffff00'
+            });
+        }
+
+        function createEnemy() {
+            const types = [
+                { color: '#ff4757', health: 1, speed: 100, shootRate: 0 },
+                { color: '#ff6b6b', health: 2, speed: 80, shootRate: 0.3 },
+                { color: '#ff3838', health: 3, speed: 60, shootRate: 0.5 }
+            ];
+            
+            const type = types[Math.floor(Math.random() * types.length)];
+            
+            enemies.push({
+                x: Math.random() * (canvas.width - 40),
+                y: -40,
+                width: 30,
+                height: 30,
+                speed: type.speed,
+                color: type.color,
+                health: type.health,
+                maxHealth: type.health,
+                lastShot: 0,
+                shootRate: type.shootRate
+            });
+        }
+
+        function createEnemyBullet(enemy) {
+            enemyBullets.push({
+                x: enemy.x + enemy.width / 2 - 2,
+                y: enemy.y + enemy.height,
+                width: 4,
+                height: 8,
+                speed: 200,
+                color: '#ff4757'
+            });
+        }
+
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        function updateGame(deltaTime) {
+            if (gameState !== 'playing') return;
+
+            if (keys['ArrowLeft'] && player.x > 0) {
+                player.x -= player.speed * deltaTime;
+            }
+            if (keys['ArrowRight'] && player.x < canvas.width - player.width) {
+                player.x += player.speed * deltaTime;
+            }
+            if (keys['ArrowUp'] && player.y > 0) {
+                player.y -= player.speed * deltaTime;
+            }
+            if (keys['ArrowDown'] && player.y < canvas.height - player.height) {
+                player.y += player.speed * deltaTime;
+            }
+
+            const currentTime = Date.now();
+            
+            if (keys[' '] && currentTime - lastBulletTime > 150) {
+                createBullet();
+                lastBulletTime = currentTime;
+            }
+
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const bullet = bullets[i];
+                bullet.y -= bullet.speed * deltaTime;
+                
+                if (bullet.y < 0) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    const enemy = enemies[j];
+                    if (checkCollision(bullet, enemy)) {
+                        bullets.splice(i, 1);
+                        enemy.health--;
+                        
+                        createParticle(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color);
+                        
+                        if (enemy.health <= 0) {
+                            enemies.splice(j, 1);
+                            score += 100;
+                            createParticle(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, '#ffff00');
+                        }
+                        break;
+                    }
+                }
+            }
+
+            for (let i = enemyBullets.length - 1; i >= 0; i--) {
+                const bullet = enemyBullets[i];
+                bullet.y += bullet.speed * deltaTime;
+                
+                if (bullet.y > canvas.height) {
+                    enemyBullets.splice(i, 1);
+                    continue;
+                }
+
+                if (checkCollision(bullet, player)) {
+                    enemyBullets.splice(i, 1);
+                    lives--;
+                    createParticle(player.x + player.width / 2, player.y + player.height / 2, '#ff4757');
+                    
+                    if (lives <= 0) {
+                        gameState = 'gameOver';
+                        finalScoreElement.textContent = `最終スコア: ${score}`;
+                        gameOverScreen.style.display = 'flex';
+                    }
+                }
+            }
+
+            if (currentTime - lastEnemySpawn > enemySpawnRate) {
+                createEnemy();
+                lastEnemySpawn = currentTime;
+                enemySpawnRate = Math.max(500, enemySpawnRate - 5);
+            }
+
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                const enemy = enemies[i];
+                enemy.y += enemy.speed * deltaTime;
+                
+                if (enemy.y > canvas.height) {
+                    enemies.splice(i, 1);
+                    continue;
+                }
+
+                if (checkCollision(enemy, player)) {
+                    enemies.splice(i, 1);
+                    lives--;
+                    createParticle(player.x + player.width / 2, player.y + player.height / 2, '#ff4757');
+                    createParticle(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.color);
+                    
+                    if (lives <= 0) {
+                        gameState = 'gameOver';
+                        finalScoreElement.textContent = `最終スコア: ${score}`;
+                        gameOverScreen.style.display = 'flex';
+                    }
+                }
+
+                if (enemy.shootRate > 0 && Math.random() < enemy.shootRate * deltaTime) {
+                    createEnemyBullet(enemy);
+                }
+            }
+
+            scoreElement.textContent = score;
+            livesElement.textContent = lives;
+        }
+
+        function render() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#0f0f23');
+            gradient.addColorStop(1, '#1a1a2e');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let i = 0; i < 50; i++) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.fillRect(
+                    Math.random() * canvas.width,
+                    Math.random() * canvas.height,
+                    1, 1
+                );
+            }
+
+            if (gameState === 'playing') {
+                drawPlayer();
+                
+                bullets.forEach(drawBullet);
+                enemyBullets.forEach(drawBullet);
+                enemies.forEach(drawEnemy);
+            }
+
+            updateParticles(0.016);
+        }
+
+        function gameLoop(currentTime) {
+            const deltaTime = (currentTime - lastTime) / 1000;
+            lastTime = currentTime;
+
+            updateGame(deltaTime);
+            render();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            gameState = 'playing';
+            score = 0;
+            lives = 3;
+            player.x = 400;
+            player.y = 500;
+            bullets.length = 0;
+            enemies.length = 0;
+            enemyBullets.length = 0;
+            particles.length = 0;
+            enemySpawnRate = 1000;
+            lastEnemySpawn = Date.now();
+            
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+            
+            scoreElement.textContent = score;
+            livesElement.textContent = lives;
+        }
+
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            e.preventDefault();
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        startButton.addEventListener('click', startGame);
+        restartButton.addEventListener('click', startGame);
+
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
